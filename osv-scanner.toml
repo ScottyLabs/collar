@@ -14,3 +14,7 @@ reason = "Unmaintained zvariant_derive is required by keyring's zbus 5 backend."
 [[IgnoredVulns]]
 id = "RUSTSEC-2023-0071"
 reason = "In production, Collar uses openidconnect for RSA public-key verification only; its RSA private-key operations are unused."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "Unmaintained chrono is required by openidconnect and oauth2; no maintained release replaces it yet."

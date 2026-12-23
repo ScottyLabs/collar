@@ -16,7 +16,7 @@ If `collar` isn't found, make sure your project's kennel input is new enough (`n
 In Collar's own dev shell, the `collar` command runs the source checkout through `cargo run` and preserves your working directory:
 
 ```sh
-git clone ssh://forgejo@git.cmu.dev/ScottyLabs/collar.git
+git clone git@ssh.cmu.dev:ScottyLabs/collar.git
 cd collar
 nix develop
 collar --version

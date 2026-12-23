@@ -12,6 +12,8 @@ use url::Url;
 mod cache;
 
 pub const DEFAULT_HOST: &str = "git.cmu.dev";
+/// SSH endpoints whose web and API origin lives on a different host.
+const SSH_HOSTS: &[(&str, &str)] = &[("ssh.cmu.dev", "git.cmu.dev")];
 const BODY_LIMIT: u64 = 8 * 1024 * 1024;
 const PAGE_LIMIT: usize = 100;
 
@@ -43,6 +45,14 @@ pub fn host_url(host: &str) -> Result<Url> {
         "forge connections require HTTPS (HTTP is allowed only on loopback)"
     );
     Ok(url)
+}
+
+/// Maps an SSH remote host to the host serving its forge API.
+pub fn ssh_api_host(host: &str) -> &str {
+    SSH_HOSTS
+        .iter()
+        .find(|(ssh, _)| host.eq_ignore_ascii_case(ssh))
+        .map_or(host, |(_, api)| api)
 }
 
 fn http_client() -> Result<Client> {

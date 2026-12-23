@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::process::Command;
 use url::Url;
 
-use crate::client::{DEFAULT_HOST, host_url};
+use crate::client::{DEFAULT_HOST, host_url, ssh_api_host};
 
 #[derive(Debug)]
 pub struct Repo {
@@ -62,7 +62,7 @@ impl Repo {
         );
         let remote_host = url.host_str().context("Git remote has no host")?;
         let api_host = match url.scheme() {
-            "ssh" => remote_host.to_owned(),
+            "ssh" => ssh_api_host(remote_host).to_owned(),
             _ => format!(
                 "{}://{}",
                 url.scheme(),
@@ -301,6 +301,8 @@ mod tests {
         for remote in [
             "ssh://forgejo@git.cmu.dev/ScottyLabs/terrier.git",
             "forgejo@git.cmu.dev:ScottyLabs/terrier.git",
+            "git@ssh.cmu.dev:ScottyLabs/terrier.git",
+            "ssh://git@ssh.cmu.dev/ScottyLabs/terrier.git",
             "https://git.cmu.dev/ScottyLabs/terrier.git",
         ] {
             let repo = Repo::remote(remote, None).unwrap();

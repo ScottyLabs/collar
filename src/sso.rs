@@ -87,6 +87,7 @@ pub fn secure_url(value: &str) -> Result<Url> {
 
 pub fn client() -> Result<Client> {
     Client::builder()
+        .user_agent(concat!("collar/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .connect_timeout(Duration::from_secs(10))

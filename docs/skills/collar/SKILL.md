@@ -30,6 +30,12 @@ For an active PR preview's deployment log lines, use
 university SSO session and Grafana access; the ordinary report does not fetch
 these lines. Merged PR previews may already have been removed.
 
+For production or other service logs, run LogQL through the same session with
+`logs query '{unit="keycloak.service"} |= "LOGIN"' --since 1440 --tail 200 --json`.
+Discover streams with `logs labels` and `logs labels unit`. Results are at most
+1000 lines from the last 30 days; narrow the query rather than raising limits.
+Logs can contain personal data; quote only what the task needs.
+
 Issue filters and creation accept repeated `--label NAME` arguments. Use
 `issue edit NUMBER --add-label type/bug --remove-label needs/research` for
 label changes; unrelated labels are preserved. `label list` discovers repository

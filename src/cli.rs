@@ -3,6 +3,7 @@ mod auth;
 mod completion;
 mod input;
 mod kennel;
+mod logs;
 mod pr_args;
 mod projects;
 mod pull_requests;
@@ -17,6 +18,7 @@ use self::api::ApiArgs;
 use self::auth::AuthCommand;
 use self::completion::CompletionShell;
 use self::kennel::KennelCommand;
+use self::logs::LogsCommand;
 use self::pr_args::PrCommand;
 use self::projects::{ContextCommand, GovernanceCommand};
 use self::repositories::RepoCommand;
@@ -227,6 +229,14 @@ enum Command {
         #[command(subcommand)]
         command: KennelCommand,
     },
+    /// Query service and deployment logs in Grafana through SSO
+    #[command(
+        after_long_help = "Examples:\n  collar logs labels unit\n  collar logs query '{unit=\"keycloak.service\"} |= \"LOGIN\"' --since 1440 --json"
+    )]
+    Logs {
+        #[command(subcommand)]
+        command: LogsCommand,
+    },
 }
 
 pub fn run(cli: Cli) -> Result<()> {
@@ -338,6 +348,7 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Kennel { command } => {
             kennel::run(command, &config, cli.repo.as_deref(), cli.host.as_deref())
         }
+        Command::Logs { command } => logs::run(command, &config, cli.host.as_deref()),
     }
 }
 

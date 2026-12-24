@@ -26,6 +26,7 @@ These pages are generated from Collar's Clap definitions. Use the help shipped w
 - [`collar api`](api.md)
 - [`collar governance`](governance.md)
 - [`collar kennel`](kennel.md)
+- [`collar logs`](logs.md)
 
 ## Global options
 
@@ -59,6 +60,7 @@ Commands:
   api         Send a request to this forge's REST API
   governance  Discover declared ownership and service access without a clone
   kennel      Inspect nixbot builds, Kennel deployments, and previews
+  logs        Query service and deployment logs in Grafana through SSO
   help        Print this message or the help of the given subcommand(s)
 
 Options:

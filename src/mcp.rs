@@ -412,6 +412,68 @@ const TOOLS: &[Tool] = &[
         write: false,
     },
     Tool {
+        name: "logs_query",
+        description: "Run a LogQL query against Grafana's Loki with the saved SSO session. Logs can contain sensitive data.",
+        command: &["logs", "query"],
+        params: &[
+            param(
+                "query",
+                Kind::Positional,
+                Type::String,
+                true,
+                "LogQL query, such as {unit=\"keycloak.service\"} |= \"error\"",
+            ),
+            param(
+                "since",
+                Kind::Option("--since"),
+                Type::Integer,
+                false,
+                "Minutes of logs to query; defaults to 60, at most 43200",
+            ),
+            param(
+                "tail",
+                Kind::Option("--tail"),
+                Type::Integer,
+                false,
+                "Maximum log lines; defaults to 100, at most 1000",
+            ),
+            param(
+                "direction",
+                Kind::Option("--direction"),
+                Type::String,
+                false,
+                "backward keeps the newest lines at the limit, forward the oldest",
+            ),
+        ],
+        repo: false,
+        json: true,
+        write: false,
+    },
+    Tool {
+        name: "logs_labels",
+        description: "List Loki label names, or the values of one label, to build log queries.",
+        command: &["logs", "labels"],
+        params: &[
+            param(
+                "name",
+                Kind::Positional,
+                Type::String,
+                false,
+                "Label whose values to list, such as unit or project",
+            ),
+            param(
+                "since",
+                Kind::Option("--since"),
+                Type::Integer,
+                false,
+                "Minutes of logs to inspect; defaults to 1440, at most 43200",
+            ),
+        ],
+        repo: false,
+        json: true,
+        write: false,
+    },
+    Tool {
         name: "docs_search",
         description: "Search canonical ScottyLabs documentation.",
         command: &["docs", "search"],
@@ -1258,6 +1320,34 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn log_queries_are_forwarded_literally_without_a_repository() {
+        assert_eq!(
+            argv(
+                &server(false),
+                "logs_query",
+                json!({"query":"{unit=\"keycloak.service\"} |= \"--tail=1\"","since":1440,"tail":200,"direction":"forward"})
+            )
+            .unwrap(),
+            [
+                "--no-config",
+                "logs",
+                "query",
+                "--since=1440",
+                "--tail=200",
+                "--direction=forward",
+                "--json",
+                "--",
+                "{unit=\"keycloak.service\"} |= \"--tail=1\""
+            ]
+        );
+        assert_eq!(
+            argv(&server(false), "logs_labels", json!({"name":"unit"})).unwrap(),
+            ["--no-config", "logs", "labels", "--json", "--", "unit"]
+        );
+    }
+
     #[test]
     fn label_arrays_preserve_literal_values_and_reject_non_strings() {
         let server = server(true);

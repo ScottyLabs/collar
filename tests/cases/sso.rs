@@ -392,3 +392,201 @@ fn deployment_logs_escape_identity_and_keep_tokens_out_of_urls() {
     assert!(query.contains(r#"project="project\"}""#));
     assert!(query.contains(r#"branch="branch\\name""#));
 }
+
+fn streams(result: Value) -> Response {
+    Response::json(json!({"status":"success","data":{"resultType":"streams","result":result}}))
+}
+
+fn request_url(endpoints: &Endpoints, request: &str) -> url::Url {
+    let first = request.lines().next().unwrap();
+    url::Url::parse(&format!(
+        "{}{}",
+        endpoints.grafana.as_str().trim_end_matches('/'),
+        first.split_whitespace().nth(1).unwrap()
+    ))
+    .unwrap()
+}
+
+#[test]
+fn log_queries_pass_logql_literally_and_sort_lines_with_labels() {
+    let now = sso::now().unwrap();
+    let older = format!("{}000000000", now - 20);
+    let newer = format!("{}000000000", now - 10);
+    let server = Server::new(vec![streams(json!([
+        {"stream":{"unit":"b.service"},"values":[[newer,"second"]]},
+        {"stream":{"unit":"a.service"},"values":[[older,"first"]]},
+    ]))]);
+    let endpoints = fixture_endpoints(&server.origin);
+    let query = r#"{unit="keycloak.service"} |~ "(?i)name" & more"#;
+    let entries = sso::logs::query_range(
+        &endpoints,
+        &session(&endpoints),
+        query,
+        10,
+        60,
+        sso::logs::Direction::Forward,
+    )
+    .unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| (entry.line.as_str(), entry.labels["unit"].as_str()))
+            .collect::<Vec<_>>(),
+        [("first", "a.service"), ("second", "b.service")]
+    );
+    let requests = server.finish();
+    assert!(
+        requests[0]
+            .to_ascii_lowercase()
+            .contains("x-jwt-assertion: keycloak-access")
+    );
+    assert!(
+        !requests[0]
+            .lines()
+            .next()
+            .unwrap()
+            .contains("keycloak-access")
+    );
+    let url = request_url(&endpoints, &requests[0]);
+    assert_eq!(
+        url.path(),
+        "/api/datasources/proxy/uid/loki/loki/api/v1/query_range"
+    );
+    let pairs: std::collections::HashMap<_, _> = url.query_pairs().collect();
+    assert_eq!(pairs["query"], query);
+    assert_eq!(pairs["direction"], "forward");
+    assert_eq!(pairs["limit"], "10");
+}
+
+#[test]
+fn log_labels_list_names_or_sorted_values() {
+    let server = Server::new(vec![
+        Response::json(json!({"status":"success","data":["unit","project"]})),
+        Response::json(
+            json!({"status":"success","data":["symbolon.service","keycloak.service","keycloak.service"]}),
+        ),
+    ]);
+    let endpoints = fixture_endpoints(&server.origin);
+    let session = session(&endpoints);
+    assert_eq!(
+        sso::logs::labels(&endpoints, &session, None, 60).unwrap(),
+        ["project", "unit"]
+    );
+    assert_eq!(
+        sso::logs::labels(&endpoints, &session, Some("unit"), 60).unwrap(),
+        ["keycloak.service", "symbolon.service"]
+    );
+    let requests = server.finish();
+    assert_eq!(
+        request_url(&endpoints, &requests[0]).path(),
+        "/api/datasources/proxy/uid/loki/loki/api/v1/labels"
+    );
+    assert_eq!(
+        request_url(&endpoints, &requests[1]).path(),
+        "/api/datasources/proxy/uid/loki/loki/api/v1/label/unit/values"
+    );
+}
+
+#[test]
+fn log_query_bounds_and_label_names_fail_before_network() {
+    let endpoints = fixture_endpoints("http://127.0.0.1:1");
+    let valid = session(&endpoints);
+    let backward = sso::logs::Direction::Backward;
+    for (query, limit, minutes) in [
+        ("{unit=\"a\"}", 0, 60),
+        ("{unit=\"a\"}", 1001, 60),
+        ("{unit=\"a\"}", 10, 0),
+        ("{unit=\"a\"}", 10, 43201),
+        ("  ", 10, 60),
+    ] {
+        assert!(
+            sso::logs::query_range(&endpoints, &valid, query, limit, minutes, backward).is_err()
+        );
+    }
+    let long = "a".repeat(16 * 1024 + 1);
+    assert!(sso::logs::query_range(&endpoints, &valid, &long, 10, 60, backward).is_err());
+    for name in ["", "1unit", "unit/../labels", "unit?x=1", "un-it"] {
+        let error = sso::logs::labels(&endpoints, &valid, Some(name), 60).unwrap_err();
+        assert!(
+            error.to_string().contains("invalid log label name"),
+            "{error}"
+        );
+    }
+    assert!(sso::logs::labels(&endpoints, &valid, None, 0).is_err());
+    let mut other = valid;
+    other.grafana = "https://other.example/".into();
+    assert!(sso::logs::query_range(&endpoints, &other, "{a=\"b\"}", 10, 60, backward).is_err());
+    assert!(sso::logs::labels(&endpoints, &other, None, 60).is_err());
+}
+
+#[test]
+fn log_queries_reject_grafana_errors_and_malformed_responses() {
+    let now = sso::now().unwrap();
+    let outside = format!("{}000000000", now + 3600);
+    let server = Server::new(vec![
+        Response {
+            status: 403,
+            body: "{}".into(),
+            headers: String::new(),
+        },
+        Response::json(json!({"status":"error","data":{"resultType":"streams","result":[]}})),
+        Response::json(json!({"status":"success","data":{"resultType":"matrix","result":[]}})),
+        streams(json!([{"values":[[outside,"future"]]}])),
+        streams(json!([{"values":[["not-a-number","line"]]}])),
+        Response::json(json!({"status":"error","data":[]})),
+        Response {
+            status: 200,
+            body: "not json".into(),
+            headers: String::new(),
+        },
+    ]);
+    let endpoints = fixture_endpoints(&server.origin);
+    let session = session(&endpoints);
+    let query = |expected: &str| {
+        let error = sso::logs::query_range(
+            &endpoints,
+            &session,
+            "{a=\"b\"}",
+            10,
+            60,
+            sso::logs::Direction::Backward,
+        )
+        .err()
+        .unwrap();
+        assert!(format!("{error:#}").contains(expected), "{error:#}");
+    };
+    query("Grafana rejected the log query (HTTP 403)");
+    query("invalid log response");
+    query("invalid log response");
+    query("outside the requested range");
+    query("invalid log timestamp");
+    let error = sso::logs::labels(&endpoints, &session, None, 60).unwrap_err();
+    assert!(
+        error.to_string().contains("invalid label response"),
+        "{error}"
+    );
+    let error = sso::logs::labels(&endpoints, &session, None, 60).unwrap_err();
+    assert!(
+        error.to_string().contains("invalid SSO response"),
+        "{error}"
+    );
+    server.finish();
+}
+
+#[test]
+fn log_commands_require_an_sso_login_before_network() {
+    for args in [
+        vec!["logs", "query", "{unit=\"keycloak.service\"}", "--json"],
+        vec!["logs", "labels", "unit"],
+    ] {
+        let output = command()
+            .args(&args)
+            .env("COLLAR_GRAFANA", "https://127.0.0.1:1/")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("collar auth login through SSO"), "{error}");
+    }
+}
